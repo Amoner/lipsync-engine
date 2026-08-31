@@ -313,6 +313,24 @@
         <input type="range" id="slider-threshold" min="0" max="100" value="15">
         <span class="slider-value" id="threshold-value">0.015</span>
       </div>
+      <div>
+        <label> Render Options</label>
+      </div>
+      <div class="slider-row">
+        <label>Width</label>
+        <input type="range" id="slider-renderWidth" min="0" max="200" value="140">
+        <span class="slider-value" id="renderWidth-value">140</span>
+      </div>
+       <div class="slider-row">
+        <label>Height</label>
+        <input type="range" id="slider-renderHeight" min="0" max="200" value="110">
+        <span class="slider-value" id="renderHeight-value">110</span>
+      </div>
+       <div class="slider-row">
+        <label>Thickness</label>
+        <input type="range" id="slider-renderThickness" min="0" max="10" value="6">
+        <span class="slider-value" id="renderThickness-value">6</span>
+      </div>
 
       <div id="log">
         <div class="entry">Ready. Click "Initialize Engine" to start.</div>
@@ -373,6 +391,7 @@
     let micStream = null;
     let synthOscillator = null;
     let activeSource = null;
+    let bufferPercent = 0;
 
     // ── DOM refs ───────────────────────────────────────────────
     const $ = (id) => document.getElementById(id);
@@ -399,20 +418,20 @@
 
         // Create SVG mouth renderer
         mouth = new SVGMouthRenderer($('mouth-container'), {
-          width: 120,
-          height: 80,
+          width: parseInt($('slider-renderWidth').value, 10),
+          height: parseInt($('slider-renderHeight').value, 10),
           lipColor: '#cc4444',
           innerColor: '#3a1111',
           teethColor: '#ffffffee',
           showTeeth: true,
-          lipThickness: 3,
+          lipThickness: parseInt($('slider-renderThickness').value, 10),
         });
 
         // Wire up viseme events
         engine.on('viseme', (frame) => {
           // Update SVG mouth
           mouth.render(frame);
-
+          bufferPercent = frame.bufferLevel * 100;
           // Update stats
           $('viseme-display').textContent = frame.viseme;
           $('viseme-info').textContent = `${EXTENDED_VISEMES[frame.viseme]?.label || '?'} — ${EXTENDED_VISEMES[frame.viseme]?.description || ''}`;
@@ -498,7 +517,12 @@
         const channelData = audioBuffer.getChannelData(0);
 
         // Feed in chunks to simulate streaming
-        const chunkSize = 4800; // 100ms at 48kHz
+ // Original       const chunkSize = 4800; // 100ms at 48kHz
+        const chunkSize = Math.round(audioBuffer.sampleRate * 0.1);
+        //Added by LA - makes the chunkDuration to be dynamic based on the audioBuffer Sample.  This will be inline with the chunkSize above.
+        const chunkTimeoutHigh = (chunkSize / audioBuffer.sampleRate) * 1000;
+        const chunkTimeoutLow = (chunkSize / audioBuffer.sampleRate) * 900;
+        let feedTimeout = chunkTimeoutHigh;
         let offset = 0;
 
         log(`Playing: ${file.name} (${(audioBuffer.duration).toFixed(1)}s)`, 'success');
@@ -514,9 +538,20 @@
             return;
           }
           const chunk = channelData.slice(offset, offset + chunkSize);
+          const bufferPercent = parseInt($('stat-buffer').textContent, 10);
           engine.feedAudio(chunk, audioBuffer.sampleRate);
           offset += chunkSize;
-          setTimeout(feedChunk, 90); // slightly less than chunk duration for buffer
+          
+          // Added by LA - makes the timeout dynamic.
+          if (bufferPercent > 75 && feedTimeout !== chunkTimeoutHigh) {
+            feedTimeout = chunkTimeoutHigh;
+            log('Chunk Timeout set to High');
+          } else if (bufferPercent < 35 && feedTimeout !== chunkTimeoutLow) {
+            feedTimeout = chunkTimeoutLow;
+            log('Chunk Timeout set to Low');
+          }
+        
+          setTimeout(feedChunk, feedTimeout); // Modified by LA - made the timeout to be dynamic to fix the error in the audio output when the buffer overflowed. - **previous note slightly less than chunk duration for buffer // LA Modified as a test.
         };
 
         feedChunk();
@@ -617,6 +652,19 @@
       $('threshold-value').textContent = v.toFixed(3);
       if (engine?.analyzer) engine.analyzer.opts.silenceThreshold = v;
     });
+   $('slider-renderHeight').addEventListener('input', (e) => {
+      const v = e.target.value;
+      $('renderHeight-value').textContent = `${e.target.value}`;
+    });   
+  $('slider-renderWidth').addEventListener('input', (e) => {
+      const v = e.target.value;
+      $('renderWidth-value').textContent = `${e.target.value}`;
+    });  
+  $('slider-renderThickness').addEventListener('input', (e) => {
+      const v = e.target.value;
+      $('renderThickness-value').textContent = `${e.target.value}`;
+    });      
+    
   </script>
 </body>
 </html>
